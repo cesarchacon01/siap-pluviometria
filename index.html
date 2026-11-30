@@ -1358,7 +1358,7 @@ function historiaHTML(p, culSel){
     const calif = !futura && !e.info && !e.temprano && e.estado !== 'sindatos';
     const palabra = futura ? `Empieza el ${fmtC(e.ini)}` : e.info ? 'El grano se está secando' : e.temprano ? 'Recién empieza' : e.estado === 'sindatos' ? 'Faltan datos' : (e.inv ? PALABRA_INV : PALABRA)[e.estado];
     // la cifra de referencia es la misma de la raya punteada del vaso (ver la leyenda arriba)
-    const mm = futura ? '' : e.inv ? `Llovieron ${nf(e.mm, 0)} mm (máximo ${e.l[0]} mm)`
+    const mm = futura ? '' : e.inv ? `Llovieron ${nf(e.mm, 0)} mm (lo bueno es no pasar de ${e.l[0]} mm)`
       : e.info ? `Llovieron ${nf(e.mm, 0)} de ${e.necesita} mm` : `Recibió ${nf(e.mm, 0)} de ${e.necesita} mm`;
     // etapa en curso: la cifra es lo que necesitaba hasta hoy; se aclara el día y el total de la etapa
     const enCursoTxt = !futura && e.enCurso && !e.inv ? `<small>${Math.round(e.l[2])} mm en toda la etapa</small>` : '';
@@ -2245,7 +2245,7 @@ function franjaSVG(p, c){
     const x = i * (CW + GAP), cx = x + CW / 2, futura = e.estado === 'futura';
     const calif = !futura && !e.info && !e.temprano && e.estado !== 'sindatos';
     const palabra = futura ? `Empieza el ${fmtC(e.ini)}` : e.info ? 'El grano se está secando' : e.temprano ? 'Recién empieza' : e.estado === 'sindatos' ? 'Faltan datos' : (e.inv ? PALABRA_INV : PALABRA)[e.estado];
-    const mm = futura ? '' : e.inv ? `Llovieron ${nf(e.mm, 0)} mm (máximo ${e.l[0]} mm)` : e.info ? `Llovieron ${nf(e.mm, 0)} de ${e.necesita} mm` : `Recibió ${nf(e.mm, 0)} de ${e.necesita} mm`;
+    const mm = futura ? '' : e.inv ? `Llovieron ${nf(e.mm, 0)} mm (lo bueno es no pasar de ${e.l[0]} mm)` : e.info ? `Llovieron ${nf(e.mm, 0)} de ${e.necesita} mm` : `Recibió ${nf(e.mm, 0)} de ${e.necesita} mm`;
     const [dMin, dMax] = rangoDiasEtapa(c.cul, i), dura = `Dura ${dMin === dMax ? `${dMin} días` : `de ${dMin} a ${dMax} días`}`;
     // calendario
     let k = `<rect x="${x + 5}" y="20" width="${CW - 10}" height="${e.enCurso ? 50 : 42}" rx="8" fill="#eef1f4"/>`;
