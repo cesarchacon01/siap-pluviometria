@@ -651,6 +651,8 @@ function fijarCorte(f){
   calcPuntos();
 }
 const corteHistorico = () => S.ref < S.ultimo;
+/* Nombre de la lluvia del día de referencia: "del día anterior" si es el último día con datos; si es una fecha de corte pasada, esa fecha */
+const lluviaDeRef = f => corteHistorico() ? `Lluvia del ${fmtC(f)}` : `Lluvia del día anterior (${fmtC(f)})`;
 
 /* ---------- nivel de alerta por punto de monitoreo (tablero fenológico) ---------- */
 function calcPuntos(){
@@ -2030,8 +2032,8 @@ function renderMunicipal(){
   const nInf = new Set(rows.map(x => x.responsable).filter(Boolean)).size;
   const ay = lluviaDia(F, S.ref);
   const kpiAyer = ay.mm == null
-    ? `<div class="kpi"><b>Sin reportes</b><span>Lluvia del día anterior (${fmtC(S.ref)}): ningún punto de este filtro reportó en los últimos días</span></div>`
-    : `<div class="kpi"><b>${mmD(ay.mm)} mm</b><span>${ay.atrasado ? `Lluvia promedio del ${fmtC(ay.fecha)}, último día con reporte (el ${fmtC(S.ref)} nadie reportó)` : `Promedio de lluvia del día anterior (${fmtC(ay.fecha)})`}<br>${ay.conLluvia} de ${ay.puntosReportaron} ${plural(ay.puntosReportaron, 'punto', 'puntos')} con reporte ${plural(ay.conLluvia, 'tuvo', 'tuvieron')} lluvia · máx. ${mmD(ay.max)} mm</span></div>`;
+    ? `<div class="kpi"><b>Sin reportes</b><span>${lluviaDeRef(S.ref)}: ningún punto de este filtro reportó en los últimos días</span></div>`
+    : `<div class="kpi"><b>${mmD(ay.mm)} mm</b><span>${ay.atrasado ? `Lluvia promedio del ${fmtC(ay.fecha)}, último día con reporte (el ${fmtC(S.ref)} nadie reportó)` : corteHistorico() ? `Promedio de lluvia del ${fmtC(ay.fecha)} (fecha de corte)` : `Promedio de lluvia del día anterior (${fmtC(ay.fecha)})`}<br>${ay.conLluvia} de ${ay.puntosReportaron} ${plural(ay.puntosReportaron, 'punto', 'puntos')} con reporte ${plural(ay.conLluvia, 'tuvo', 'tuvieron')} lluvia · máx. ${mmD(ay.max)} mm</span></div>`;
   $('#munKpis').innerHTML = kpiAyer +
     `<div class="kpi e-${g.estado}"><b>${g.k} de ${g.ev}</b><span>Puntos en peligro o emergencia</span></div>
      <div class="kpi"><b>${nf(r.total, 0)} mm</b><span>Precipitación promedio acumulada</span></div>
@@ -2064,7 +2066,7 @@ function renderMunicipal(){
   $('#riesgoTitulo').textContent = nivel === 'punto' ? `Puntos de monitoreo${F.com ? ' de ' + F.com : ''} por nivel de riesgo` : `Comunidades${F.mun ? ' de ' + F.mun : ''} por nivel de riesgo`;
   const filas = filasRiesgo(pts, nivel);
   $('#tablaRiesgo').innerHTML =
-    `<thead><tr><th>${nivel === 'punto' ? 'Caserío' : 'Comunidad'}</th><th>Día anterior</th><th>Acumulado</th><th>Días seguidos con 0 mm confirmado</th><th>Cultivo y etapa</th><th>Lluvia en la etapa</th><th>Puntos con datos</th><th>Estado</th></tr></thead><tbody>` +
+    `<thead><tr><th>${nivel === 'punto' ? 'Caserío' : 'Comunidad'}</th><th>${corteHistorico() ? `Lluvia el ${fmtC(S.ref)}` : 'Día anterior'}</th><th>Acumulado</th><th>Días seguidos con 0 mm confirmado</th><th>Cultivo y etapa</th><th>Lluvia en la etapa</th><th>Puntos con datos</th><th>Estado</th></tr></thead><tbody>` +
     filas.map((f, i) => `<tr tabindex="0" data-i="${i}" data-mun="${esc(f.mun)}" data-com="${esc(f.com)}" data-cas="${nivel === 'punto' ? esc(f.cas) : ''}" class="e-${colorVista(f.g)}">
       <td><b>${esc(f.nombre)}</b><div class="sub">${esc(f.sub)}</div></td>
       <td>${f.ayer == null ? '<span class="sub">Sin reporte</span>' : mmD(f.ayer) + ' mm'}</td><td>${nf(f.acum, 0)} mm${f.desde ? `<div class="sub">desde ${fmtC(f.desde)}</div>` : ''}</td><td>${f.sinLluvia == null ? '—' : f.sinLluvia + ' ' + plural(f.sinLluvia, 'día', 'días')}</td>
@@ -2082,7 +2084,7 @@ function renderMunicipal(){
   CTX.mun = { cul: F.cul, territorio: terr, periodo: `${fmt(F.desde)} - ${fmt(F.hasta)}`, estado: ev, banner: { titulo: tit, detalle: det },
               lectura, filas, serie: s, accion: accionesTexto(ev, 'municipio', esCosecha(g.peor)),
               kpis: [
-                ay.mm == null ? { v: 'Sin reportes', t: `Lluvia del día anterior (${fmtC(S.ref)})` } : { v: `${mmD(ay.mm)} mm`, t: ay.atrasado ? `Lluvia promedio del ${fmtC(ay.fecha)} (último día con reporte)` : `Promedio de lluvia del día anterior (${fmtC(ay.fecha)})` },
+                ay.mm == null ? { v: 'Sin reportes', t: lluviaDeRef(S.ref) } : { v: `${mmD(ay.mm)} mm`, t: ay.atrasado ? `Lluvia promedio del ${fmtC(ay.fecha)} (último día con reporte)` : corteHistorico() ? `Promedio de lluvia del ${fmtC(ay.fecha)} (fecha de corte)` : `Promedio de lluvia del día anterior (${fmtC(ay.fecha)})` },
                 { v: `${g.k} de ${g.ev}`, t: 'Puntos en peligro o emergencia' },
                 { v: `${nf(r.total, 0)} mm`, t: 'Precipitación promedio acumulada' },
                 { v: `${cobertura} %`, t: 'Cobertura de monitoreo (últimos 7 días)' }
@@ -2159,7 +2161,7 @@ function exportarExcel(){
   const resumen = pts.slice().sort(cmpRiesgo).map(p => ({
     'Municipio': p.municipio, 'Comunidad': p.comunidad, 'Caserío': p.caserio, 'Informante': p.responsable,
     [`Nivel (${nomCul})`]: LABEL[p.estado], 'Motivo': p.motivo || '', ...colsExcel(todo(p), 'maiz'), ...colsExcel(todo(p), 'frijol'), 'Días sin lluvia': p.diasSinLluvia ?? '',
-    'Última lluvia': p.ultimaLluvia || '', [`Lluvia del día anterior ${S.ref} (mm)`]: p.mmRef ?? '', 'Acumulado de la temporada (mm)': Math.round(p.acum * 10) / 10, 'Reportes en los últimos 7 días': p.ult7
+    'Última lluvia': p.ultimaLluvia || '', [corteHistorico() ? `Lluvia del ${S.ref} (mm)` : `Lluvia del día anterior ${S.ref} (mm)`]: p.mmRef ?? '', 'Acumulado de la temporada (mm)': Math.round(p.acum * 10) / 10, 'Reportes en los últimos 7 días': p.ult7
   }));
   const datos = rows.map(r => ({ 'Municipio': r.municipio, 'Comunidad': r.comunidad, 'Caserío': r.caserio, 'Informante': r.responsable, 'Fecha': r.fecha, 'Lluvia (mm)': r.mm }));
   const wb = XLSX.utils.book_new();
@@ -2405,7 +2407,7 @@ async function exportarPDF(ctx){
   }
   txt(ctx.territorio, 16, true, [15,39,66], 1);
   txt(`Período del informe: ${ctx.periodo}`, 9.5, false, [102,112,133], 0.5);
-  txt(`Informe generado el ${fmt(hoy)}. Último día con registros: ${fmt(S.ref)} (el registro de las 7 am es de la lluvia del día anterior).`, 9, false, [102,112,133], 4);
+  txt(`Informe generado el ${fmt(hoy)}. Último día con registros: ${fmt(S.ultimo)} (el registro de las 7 am es de la lluvia del día anterior).${corteHistorico() ? ` Alertas calculadas al ${fmt(S.ref)}, fecha "Hasta" del filtro.` : ''}`, 9, false, [102,112,133], 4);
   txt(ctx.cul ? `Alertas calculadas solo con ${cicloTextoCul(ctx.cul)}${cicloEsDefectoCul(ctx.cul) ? ' (semilla por defecto del visor)' : ' (elegida en el equipo que generó el informe)'}.` : `Etapas del cultivo calculadas con ${cicloTexto()}${cicloEsDefecto() ? ' (semilla por defecto del visor)' : ' (elegida en el equipo que generó el informe)'}.`, 9, false, [102,112,133], 4);
 
   // 1. estado, en una caja del color del semáforo (con el vaso de humedad en la vista comunitaria)
@@ -2582,7 +2584,7 @@ async function exportarPDF(ctx){
   const total = doc.getNumberOfPages();
   for (let p = 1; p <= total; p++){
     doc.setPage(p); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(140, 148, 160);
-    doc.text(`SIAP · Generado el ${fmt(hoy)} · Último día con datos: ${fmt(S.ref)} · Página ${p} de ${total}${S.meta.ejemplo ? ' · DATOS DE EJEMPLO' : ''}`, 105, 291, { align: 'center' });
+    doc.text(`SIAP · Generado el ${fmt(hoy)} · Último día con datos: ${fmt(S.ultimo)} · Página ${p} de ${total}${S.meta.ejemplo ? ' · DATOS DE EJEMPLO' : ''}`, 105, 291, { align: 'center' });
   }
   const slug = ctx.territorio.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase();
   doc.save(`informe_${slug}_${S.ref}.pdf`);
