@@ -637,10 +637,20 @@ function cargarPayload(p, ejemplo){
   S.futuros = limite ? todos.filter(r => r.fecha > limite) : [];
   S.all = limite ? todos.filter(r => r.fecha <= limite) : todos;
   S.meta = { actualizado: p.actualizado_utc || '', ejemplo: !!ejemplo };
-  S.ref = S.all.reduce((m,r) => r.fecha > m ? r.fecha : m, '0000-00-00');
+  S.ultimo = S.all.reduce((m,r) => r.fecha > m ? r.fecha : m, '0000-00-00');   // último día con datos
+  S.ref = S.ultimo;                                                               // fecha de corte de las alertas
   S.refYear = +S.ref.slice(0,4);
   calcPuntos();
 }
+/* Fecha de corte de las alertas: el "Hasta" del panel municipal si es anterior al último día con datos;
+   así se puede ver qué puntos estaban en peligro o emergencia en una fecha pasada. Sin fecha, el último día con datos. */
+function fijarCorte(f){
+  const c = f && f < S.ultimo ? f : S.ultimo;
+  if (c === S.ref) return;
+  S.ref = c; S.refYear = +c.slice(0,4);
+  calcPuntos();
+}
+const corteHistorico = () => S.ref < S.ultimo;
 
 /* ---------- nivel de alerta por punto de monitoreo (tablero fenológico) ---------- */
 function calcPuntos(){
@@ -649,6 +659,7 @@ function calcPuntos(){
   // si un día sin reporte podría cambiar el nivel (no se usa para rellenar datos)
   S.maxDia = new Map(); S.maxDiaDep = new Map();
   for (const r of S.all){
+    if (r.fecha > S.ref) continue;                     // solo lo registrado hasta la fecha de corte
     const k = keyP(r); if (!por.has(k)) por.set(k, []); por.get(k).push(r);
     const km = r.municipio + '|' + r.fecha;
     if (!S.maxDia.has(km) || r.mm > S.maxDia.get(km)) S.maxDia.set(km, r.mm);
@@ -923,11 +934,11 @@ function puntosDe(f){
     (!f.cas || p.caserio === f.cas) && (!f.inf || p.informantes.includes(f.inf)));
 }
 function rangoPeriodo(tipo){
-  const hasta = S.ref;
-  let desde = `${S.refYear}-05-01`;
+  const hasta = S.ultimo || S.ref, anio = hasta.slice(0,4);   // período completo: hasta el último día con datos
+  let desde = `${anio}-05-01`;
   if (tipo === '30') desde = toS(toT(hasta) - 29 * DAY);
   else if (tipo === 'mes') desde = hasta.slice(0,8) + '01';
-  if (desde > hasta) desde = `${S.refYear}-01-01`;
+  if (desde > hasta) desde = `${anio}-01-01`;
   return { desde, hasta };
 }
 
@@ -1637,6 +1648,7 @@ function setBanner(el, estado, titulo, detalle, balde){
 
 /* =========================== INICIO =========================== */
 function renderInicio(){
+  fijarCorte('');
   { const r = resultadoCicloHTML([...S.puntos.values()], false); $('#inicioResultado').innerHTML = r ? r + '<p class="nota" style="margin-top:8px">El detalle por municipio está en el panel municipal.</p>' : ''; $('#inicioResultado').hidden = !r; }
   const pts = [...S.puntos.values()];
   if (!pts.length){
@@ -1762,6 +1774,7 @@ function guardarC(){ try { localStorage.setItem('siap_com', JSON.stringify({ mun
 function cargarC(){ try { const v = JSON.parse(localStorage.getItem('siap_com') || 'null'); if (v){ C.mun = v.mun || ''; C.com = v.com || ''; C.cas = v.cas || ''; C.inf = v.inf || ''; } } catch (e) {} }
 
 function renderComunitario(){
+  fijarCorte('');
   kill(charts.com); charts.com = null;
   const muns = uniq(S.all.map(r => r.municipio));
   if (!muns.length){ setBanner($('#comBanner'), 'sindatos', 'Sin datos', 'Todavía no hay registros.'); return; }
@@ -1865,7 +1878,8 @@ function lecturaPeriodo(s, r, g, nombre, pts, ay){
   items.push({ titulo: `Situación al ${fmtL(S.ref)}`, texto: sit });
   // 2. lluvia más reciente
   let rec;
-  if (!ay || ay.mm == null) rec = uno ? `El punto de monitoreo no reportó el ${fmtL(S.ref)}, que es el último día con datos.` : `Ningún punto reportó el ${fmtL(S.ref)}, que es el último día con datos.`;
+  const diaRef = corteHistorico() ? 'la fecha de corte elegida' : 'el último día con datos';
+  if (!ay || ay.mm == null) rec = uno ? `El punto de monitoreo no reportó el ${fmtL(S.ref)}, que es ${diaRef}.` : `Ningún punto reportó el ${fmtL(S.ref)}, que es ${diaRef}.`;
   else {
     const quien = uno ? 'el punto no reportó' : 'ningún punto reportó';
     const lluvia = ay.puntosReportaron === 1
@@ -1873,10 +1887,10 @@ function lecturaPeriodo(s, r, g, nombre, pts, ay){
       : (ay.conLluvia === 0 ? 'no llovió en ningún punto con reporte' : `llovió en ${ay.conLluvia} de los ${ay.puntosReportaron} puntos con reporte, con un promedio de ${mmD(ay.mm)} mm`);
     rec = ay.atrasado
       ? `El ${fmtL(S.ref)} ${quien}. El último día con reporte fue el ${fmtL(ay.fecha)}: ${lluvia}.`
-      : `El ${fmtL(ay.fecha)}, último día con datos, ${lluvia}.`;
+      : `El ${fmtL(ay.fecha)}, ${corteHistorico() ? 'fecha de corte' : 'último día con datos'}, ${lluvia}.`;
   }
   if (ay && ay.mm != null && ay.conLluvia === 0 && g.ultima) rec += ` La última lluvia fue el ${fmtL(g.ultima)}, hace ${diffDias(g.ultima, S.ref)} ${plural(diffDias(g.ultima, S.ref), 'día', 'días')}.`;
-  items.push({ titulo: 'Lluvia más reciente', texto: rec });
+  items.push({ titulo: corteHistorico() ? `Lluvia al ${fmtL(S.ref)}` : 'Lluvia más reciente', texto: rec });
   // 3. resumen del período
   const per = rangoL(s.fechas[0], s.fechas[s.fechas.length - 1]);
   const noRep = s.mm.filter(v => v === null).length;
@@ -1902,6 +1916,7 @@ function renderMunicipal(){
   F.cas = llenar($('#fCas'), uniq(A.filter(r => (!F.mun || r.municipio === F.mun) && (!F.com || r.comunidad === F.com)).map(r => r.caserio)), 'Todos', F.cas);
   F.inf = llenar($('#fInf'), uniq(A.filter(r => (!F.mun || r.municipio === F.mun) && (!F.com || r.comunidad === F.com) && (!F.cas || r.caserio === F.cas)).map(r => r.responsable)), 'Todos', F.inf);
   $('#fDesde').value = F.desde; $('#fHasta').value = F.hasta;
+  fijarCorte(F.hasta);                         // las alertas se calculan a la fecha "Hasta"
 
   { const rgT = rangoPeriodo('todo'); $('#munLimpiar').hidden = !(F.mun || F.com || F.cas || F.inf || F.desde !== rgT.desde || F.hasta !== rgT.hasta); }
   if (!SAT.CULTIVOS[F.cul]){
@@ -1918,7 +1933,7 @@ function renderMunicipal(){
   $('#munCul').innerHTML = `<div class="cul-sel" role="group" aria-label="¿Con qué cultivo calcular las alertas?"><span class="cul-q">¿Con qué cultivo calcular las alertas?</span>${Object.keys(SAT.CULTIVOS).map(cul =>
       `<button type="button" class="cul-btn" data-cul="${cul}" aria-pressed="${cul === F.cul}">${iconoCultivo(cul)}<span><b>${esc(SAT.CULTIVOS[cul].nombre)}</b><small>${esc(enCampo(cul))}</small></span></button>`).join('')}</div>
     <div class="semilla"><label for="fCiclo">Tipo de semilla de ${esc(nomCul)}</label><select id="fCiclo" data-ciclo="${F.cul}">${opcionesCiclo(F.cul)}</select>${cicloEsDefectoCul(F.cul) ? '' : '<button type="button" class="lnk" data-reset-ciclo>Volver a la semilla por defecto</button>'}</div>`;
-  $('#munBase').innerHTML = `Base activa: ${nf(A.length)} registros. Filtro actual: ${nf(rows.length)} registros. Alertas calculadas solo con <b>${esc(cicloTextoCul(F.cul))}</b>${cicloEsDefectoCul(F.cul) ? ' (semilla por defecto del visor).' : ' — <b>esta no es la semilla por defecto</b>; la elección se guarda en este equipo y también se aplica al panel comunitario.'}`;
+  $('#munBase').innerHTML = `Base activa: ${nf(A.length)} registros. Filtro actual: ${nf(rows.length)} registros. Alertas al <b>${fmtL(S.ref)}</b>${corteHistorico() ? ' (fecha “Hasta”)' : ' (último día con datos)'}, calculadas solo con <b>${esc(cicloTextoCul(F.cul))}</b>${cicloEsDefectoCul(F.cul) ? ' (semilla por defecto del visor).' : ' — <b>esta no es la semilla por defecto</b>; la elección se guarda en este equipo y también se aplica al panel comunitario.'}`;
 
   // alerta del nivel que se está mirando
   const pct = Math.round(g.pctAlerta);
@@ -1931,7 +1946,9 @@ function renderMunicipal(){
     det = 'No es una alerta activa: el cultivo ya se cosechó. Indica dónde es probable que la cosecha haya sido menor; sirve para estimar pérdidas y para la sala situacional de SAN.';
   } else if (g.estado === 'sincultivo'){
     tit = `Sin ${nomCul} en campo al ${fechaCorta}`;
-    det = 'Según las fechas de siembra de referencia, ahora no hay cultivo en campo. El registro de lluvia continúa para la próxima temporada.';
+    det = corteHistorico()
+      ? 'Según las fechas de siembra de referencia, en esa fecha no había cultivo en campo. Cambia la fecha "Hasta" para ver otro momento de la temporada.'
+      : 'Según las fechas de siembra de referencia, ahora no hay cultivo en campo. El registro de lluvia continúa para la próxima temporada. Para ver las alertas de una fecha pasada, cambia la fecha "Hasta".';
   } else if (g.estado === 'sindatos'){
     tit = `Datos insuficientes al ${fechaCorta} para calificar la etapa del cultivo`;
     det = g.tipoMotivo === 'faltantes'
@@ -1968,7 +1985,7 @@ function renderMunicipal(){
   $('#munResultado').innerHTML = resultadoCicloHTML(pts, !F.mun && !F.com);
   $('#munResultado').hidden = !$('#munResultado').innerHTML;
   $('#munAcciones').innerHTML = accionesHTML(ev, 'municipio', esCosecha(g.peor));
-  $('#munPron').innerHTML = F.com || F.cas ? pronosticoHTML(g.peor) : F.mun ? pronosticoHTML(pts.slice().sort(cmpRiesgo)[0]) : pronosticoDeptoHTML(uniq(A.map(r => r.municipio)));
+  $('#munPron').innerHTML = corteHistorico() ? '' : F.com || F.cas ? pronosticoHTML(g.peor) : F.mun ? pronosticoHTML(pts.slice().sort(cmpRiesgo)[0]) : pronosticoDeptoHTML(uniq(A.map(r => r.municipio)));
   $('#munPron').hidden = !$('#munPron').innerHTML;
   if (!$('#munPron').hidden) plegar($('#munPron'), 'Pronóstico de lluvia · próximos 16 días', F.mun ? `Lluvia esperada en ${F.mun} y qué significaría para el cultivo` : 'Lluvia esperada en cada municipio');
   $('#munSiembras').innerHTML = siembrasHTML(F.mun ? [F.mun] : uniq(A.map(r => r.municipio)));
@@ -2633,10 +2650,10 @@ cargarDatos().then(() => {
   cargarPronostico().then(refrescar);
   setInterval(async () => {
     if (location.protocol === 'file:') return;
-    const antes = S.ref;
+    const antes = S.ultimo;
     await cargarDatos();
     await cargarPronostico();
-    if (F.hasta === antes) F.hasta = S.ref;
+    if (F.hasta === antes) F.hasta = S.ultimo;
     refrescar();
   }, 30 * 60 * 1000);
 });
