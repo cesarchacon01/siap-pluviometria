@@ -230,6 +230,10 @@ details.mas .kpis{margin-top:12px}
 .tile b{display:block;font-size:15px}
 .tile span{display:block;font-size:13px;margin:2px 0 8px}
 .tile:hover{filter:brightness(.97)}
+/* Leyenda de colores de los municipios */
+.leyenda{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px;font-size:13px;color:var(--ink)}
+.leyenda .ley-it{display:flex;align-items:center;gap:6px}
+.leyenda-nota{font-size:12px;color:var(--muted);margin-top:6px}
 
 /* Inicio */
 .dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:10px}
@@ -461,6 +465,7 @@ footer p{margin-top:8px;max-width:80ch}
     <div id="secTiles" class="card" hidden>
       <h2>Municipios por nivel de riesgo</h2>
       <p class="sub">Cada cuadro muestra cuántos puntos de monitoreo del municipio están en peligro o emergencia. Toca uno para entrar.</p>
+      <div id="leyendaMun"></div>
       <div class="tiles" id="tilesMun"></div>
     </div>
 
@@ -918,6 +923,30 @@ function colorResultado(cos, minEv){
   else if (pct >= CFG.GRUPO_ATENCION || k > 0) e = 'atencion';
   else e = 'normal';
   return ORDEN[e] <= 2 ? e : null;
+}
+
+/* Indicador "puntos en peligro o emergencia": cuando no hay cultivo en campo dice por qué, en vez de "0 de 0" */
+function kpiRiesgo(g, nomCul){
+  if (g.estado === 'cosechado')
+    return g.nCos
+      ? { v: `${g.kCos} de ${g.nCos}`, t: 'Puntos con poca lluvia en floración o llenado de grano (ciclo terminado)', e: colorVista(g) }
+      : { v: 'Ciclo terminado', t: 'Ningún punto tiene datos completos de floración y llenado de grano', e: 'cosechado' };
+  if (g.estado === 'sincultivo') return { v: 'Sin cultivo', t: `No hay ${nomCul} en campo: no se calculan puntos en peligro o emergencia`, e: 'sincultivo' };
+  if (!g.ev) return { v: 'Sin datos', t: g.n ? `Puntos en peligro o emergencia: ${g.n} ${plural(g.n, 'punto', 'puntos')} sin datos suficientes para calificar` : 'Puntos en peligro o emergencia: sin puntos con datos', e: 'sindatos' };
+  return { v: `${g.k} de ${g.ev}`, t: 'Puntos en peligro o emergencia', e: g.estado };
+}
+
+/* Leyenda de los colores por municipio; los porcentajes salen de CFG para que siempre coincidan con el cálculo */
+function leyendaMunicipiosHTML(){
+  const it = (e, nom, txt) => `<span class="ley-it"><span class="chip e-${e}">${nom}</span><span>${txt}</span></span>`;
+  return `<div class="leyenda" role="list" aria-label="Cómo se asigna el color de cada municipio">${[
+      it('normal', 'Vigilancia', 'ningún punto en peligro o emergencia'),
+      it('atencion', 'Prevención', `algún punto afectado, o ${CFG.GRUPO_ATENCION} % o más de los puntos`),
+      it('alerta', 'Peligro', `${CFG.UMBRAL_GRUPO} % o más (seguimiento en campo)`),
+      it('critico', 'Emergencia', `${CFG.GRUPO_CRITICO} % o más, con al menos un punto en emergencia`),
+      it('sincultivo', 'Sin color', 'sin cultivo en campo, o ciclo terminado sin puntos afectados')
+    ].map(x => x.replace('class="ley-it"', 'class="ley-it" role="listitem"')).join('')}</div>
+    <p class="leyenda-nota">% de los puntos con datos del municipio. Con menos de ${CFG.GRUPO_MIN_EVALUADOS} puntos con datos, el municipio no pasa de Prevención. Si el ciclo ya terminó, se cuentan los puntos con poca lluvia en floración o llenado de grano.</p>`;
 }
 
 /* Puntos en peligro o emergencia, del más grave al menos grave, en texto corto */
@@ -2035,7 +2064,8 @@ function renderMunicipal(){
     ? `<div class="kpi"><b>Sin reportes</b><span>${lluviaDeRef(S.ref)}: ningún punto de este filtro reportó en los últimos días</span></div>`
     : `<div class="kpi"><b>${mmD(ay.mm)} mm</b><span>${ay.atrasado ? `Lluvia promedio del ${fmtC(ay.fecha)}, último día con reporte (el ${fmtC(S.ref)} nadie reportó)` : corteHistorico() ? `Promedio de lluvia del ${fmtC(ay.fecha)} (fecha de corte)` : `Promedio de lluvia del día anterior (${fmtC(ay.fecha)})`}<br>${ay.conLluvia} de ${ay.puntosReportaron} ${plural(ay.puntosReportaron, 'punto', 'puntos')} con reporte ${plural(ay.conLluvia, 'tuvo', 'tuvieron')} lluvia · máx. ${mmD(ay.max)} mm</span></div>`;
   $('#munKpis').innerHTML = kpiAyer +
-    `<div class="kpi e-${g.estado}"><b>${g.k} de ${g.ev}</b><span>Puntos en peligro o emergencia</span></div>
+    (k => `<div class="kpi e-${k.e}"><b>${esc(k.v)}</b><span>${esc(k.t)}</span></div>`)(kpiRiesgo(g, nomCul)) +
+    `
      <div class="kpi"><b>${nf(r.total, 0)} mm</b><span>Precipitación promedio acumulada</span></div>
      <div class="kpi"><b>${nInf}</b><span>Informantes identificados</span></div>
      <div class="kpi"><b>${cobertura} %</b><span>Cobertura de monitoreo (reportes de los últimos 7 días)</span></div>`;
@@ -2056,6 +2086,7 @@ function renderMunicipal(){
   // municipios (solo cuando no se ha elegido uno)
   $('#secTiles').hidden = !!F.mun;
   if (!F.mun){
+    $('#leyendaMun').innerHTML = leyendaMunicipiosHTML();
     $('#tilesMun').innerHTML = filasMunicipios(pts).map(m =>
       `<button type="button" class="tile e-${colorVista(m.g)}" data-mun="${esc(m.mun)}"><b>${esc(m.mun)}</b>
        <span>${m.g.ev ? `${m.g.k} de ${m.g.ev} ${plural(m.g.ev, 'punto', 'puntos')} en peligro o emergencia${m.g.n > m.g.ev ? ` · ${m.g.n - m.g.ev} sin datos` : ''}` : (m.g.estado === 'cosechado' ? `Ciclo terminado · ${m.g.kCos} de ${m.g.nCos} con poca lluvia en el grano` : m.g.estado === 'sincultivo' ? 'Sin maíz ni frijol en campo' : `${m.g.n} ${plural(m.g.n, 'punto', 'puntos')} sin datos suficientes`)}</span>${chipVista(m.g)}</button>`).join('');
@@ -2085,7 +2116,7 @@ function renderMunicipal(){
               lectura, filas, serie: s, accion: accionesTexto(ev, 'municipio', esCosecha(g.peor)),
               kpis: [
                 ay.mm == null ? { v: 'Sin reportes', t: lluviaDeRef(S.ref) } : { v: `${mmD(ay.mm)} mm`, t: ay.atrasado ? `Lluvia promedio del ${fmtC(ay.fecha)} (último día con reporte)` : corteHistorico() ? `Promedio de lluvia del ${fmtC(ay.fecha)} (fecha de corte)` : `Promedio de lluvia del día anterior (${fmtC(ay.fecha)})` },
-                { v: `${g.k} de ${g.ev}`, t: 'Puntos en peligro o emergencia' },
+                (({ v, t }) => ({ v, t }))(kpiRiesgo(g, nomCul)),
                 { v: `${nf(r.total, 0)} mm`, t: 'Precipitación promedio acumulada' },
                 { v: `${cobertura} %`, t: 'Cobertura de monitoreo (últimos 7 días)' }
               ] };
