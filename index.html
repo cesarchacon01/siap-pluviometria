@@ -867,6 +867,7 @@ function estadoGrupo(todos, minEv = 1){
   base.nCosInc = cosT.filter(p => p.resIncompleto).length;
   const cosC = cosT.filter(p => !p.resIncompleto);
   base.nCos = cosC.length; base.kCos = cosC.filter(p => p.resultado === 'alerta' || p.resultado === 'critico').length;
+  base.resCos = cosC.map(p => p.resultado).filter(e => ORDEN[e] <= 3).sort((a, b) => ORDEN[a] - ORDEN[b])[0] || null;   // peor resultado del ciclo terminado
   base.ultima = todos.map(p => p.ultimaLluvia).filter(Boolean).sort().pop() || null;
   if (!n){
     const cos = todos.filter(p => p.estado === 'cosechado').sort((a, b) => ORDEN[a.resultado] - ORDEN[b.resultado]);
@@ -910,6 +911,11 @@ function puntosAfectados(pts, max = 3){
 
 /* Un grupo en "Vigilancia" al que le faltan datos en muchos puntos no se puede mostrar como Vigilancia */
 const estadoVista = g => (g.estado === 'normal' && g.parcial) ? 'sindatos' : g.estado;
+/* Color de un grupo: si el ciclo ya terminó, el color del peor resultado en floración o llenado de grano */
+const colorVista = g => g.estado === 'cosechado' && g.resCos ? g.resCos : estadoVista(g);
+const chipVista = g => chip(colorVista(g));
+const colorPunto = p => p.estado === 'cosechado' && p.resultado && ORDEN[p.resultado] <= 3 ? p.resultado : p.estado;
+const chipPunto = p => chip(colorPunto(p));
 
 /* Dónde faltan más datos: municipios (nivel departamento) o comunidades (dentro de un municipio) */
 function dondeFaltan(pts, porComunidad, max = 4){
@@ -1981,7 +1987,7 @@ function renderMunicipal(){
     if (g.n > g.ev) det += ` ${g.n - g.ev} ${plural(g.n - g.ev, 'punto sin datos suficientes no se cuenta', 'puntos sin datos suficientes no se cuentan')}.${g.parcial && donde ? ` Dónde faltan más datos: ${donde}.` : ''}`;
   }
   if (g.estado !== 'cosechado' && g.nCos && !det.startsWith('Los otros')) det += ` Además, ${g.nCos} ${plural(g.nCos, 'punto ya terminó', 'puntos ya terminaron')} el ciclo; ${g.kCos} de ellos con poca lluvia en floración o llenado de grano.`;
-  setBanner($('#munBanner'), ev, tit, det);
+  setBanner($('#munBanner'), g.estado === 'cosechado' && g.resCos ? g.resCos : ev, tit, det);
   $('#munResultado').innerHTML = resultadoCicloHTML(pts, !F.mun && !F.com);
   $('#munResultado').hidden = !$('#munResultado').innerHTML;
   $('#munAcciones').innerHTML = accionesHTML(ev, 'municipio', esCosecha(g.peor));
@@ -2032,8 +2038,8 @@ function renderMunicipal(){
   $('#secTiles').hidden = !!F.mun;
   if (!F.mun){
     $('#tilesMun').innerHTML = filasMunicipios(pts).map(m =>
-      `<button type="button" class="tile e-${estadoVista(m.g)}" data-mun="${esc(m.mun)}"><b>${esc(m.mun)}</b>
-       <span>${m.g.ev ? `${m.g.k} de ${m.g.ev} ${plural(m.g.ev, 'punto', 'puntos')} en peligro o emergencia${m.g.n > m.g.ev ? ` · ${m.g.n - m.g.ev} sin datos` : ''}` : (m.g.estado === 'cosechado' ? `Ciclo terminado · ${m.g.kCos} de ${m.g.nCos} con poca lluvia en el grano` : m.g.estado === 'sincultivo' ? 'Sin maíz ni frijol en campo' : `${m.g.n} ${plural(m.g.n, 'punto', 'puntos')} sin datos suficientes`)}</span>${chip(estadoVista(m.g))}</button>`).join('');
+      `<button type="button" class="tile e-${colorVista(m.g)}" data-mun="${esc(m.mun)}"><b>${esc(m.mun)}</b>
+       <span>${m.g.ev ? `${m.g.k} de ${m.g.ev} ${plural(m.g.ev, 'punto', 'puntos')} en peligro o emergencia${m.g.n > m.g.ev ? ` · ${m.g.n - m.g.ev} sin datos` : ''}` : (m.g.estado === 'cosechado' ? `Ciclo terminado · ${m.g.kCos} de ${m.g.nCos} con poca lluvia en el grano` : m.g.estado === 'sincultivo' ? 'Sin maíz ni frijol en campo' : `${m.g.n} ${plural(m.g.n, 'punto', 'puntos')} sin datos suficientes`)}</span>${chipVista(m.g)}</button>`).join('');
   }
 
   // tabla por nivel de riesgo
@@ -2042,11 +2048,11 @@ function renderMunicipal(){
   const filas = filasRiesgo(pts, nivel);
   $('#tablaRiesgo').innerHTML =
     `<thead><tr><th>${nivel === 'punto' ? 'Caserío' : 'Comunidad'}</th><th>Día anterior</th><th>Acumulado</th><th>Días seguidos con 0 mm confirmado</th><th>Cultivo y etapa</th><th>Lluvia en la etapa</th><th>Puntos con datos</th><th>Estado</th></tr></thead><tbody>` +
-    filas.map((f, i) => `<tr tabindex="0" data-i="${i}" data-mun="${esc(f.mun)}" data-com="${esc(f.com)}" data-cas="${nivel === 'punto' ? esc(f.cas) : ''}" class="e-${f.g.estado}">
+    filas.map((f, i) => `<tr tabindex="0" data-i="${i}" data-mun="${esc(f.mun)}" data-com="${esc(f.com)}" data-cas="${nivel === 'punto' ? esc(f.cas) : ''}" class="e-${colorVista(f.g)}">
       <td><b>${esc(f.nombre)}</b><div class="sub">${esc(f.sub)}</div></td>
       <td>${f.ayer == null ? '<span class="sub">Sin reporte</span>' : mmD(f.ayer) + ' mm'}</td><td>${nf(f.acum, 0)} mm${f.desde ? `<div class="sub">desde ${fmtC(f.desde)}</div>` : ''}</td><td>${f.sinLluvia == null ? '—' : f.sinLluvia + ' ' + plural(f.sinLluvia, 'día', 'días')}</td>
       ${celdasEtapa(f.g.peor)}
-      <td>${f.g.estado === 'cosechado' || f.g.estado === 'sincultivo' ? '—' : `${f.g.ev} de ${f.g.n}`}</td><td>${chip(estadoVista(f.g))}${estadoVista(f.g) === 'sindatos' && f.g.motivo ? `<div class="sub">${esc(f.g.motivo)}</div>` : ''}</td></tr>`).join('') + '</tbody>';
+      <td>${f.g.estado === 'cosechado' || f.g.estado === 'sincultivo' ? '—' : `${f.g.ev} de ${f.g.n}`}</td><td>${chipVista(f.g)}${estadoVista(f.g) === 'sindatos' && f.g.motivo ? `<div class="sub">${esc(f.g.motivo)}</div>` : ''}</td></tr>`).join('') + '</tbody>';
 
   // tarjetas por punto
   const rp = new Map();
@@ -2075,7 +2081,7 @@ function pintarCards(){
     const rows = cardsRows.get(p.key), s = serieDiaria(rows, cardsHasta), r = resumenSerie(s, rows);
     const etp = p.principal && etapaActual(p.principal);
     return `<article class="card punto"><details class="pdet"><summary><div class="ph"><div><h3>${esc(p.comunidad)} · ${esc(p.caserio || p.comunidad)}</h3>
-      <div class="sub"><b>${esc(p.responsable)}</b> · ${esc(p.municipio)}</div></div><div style="text-align:right">${chip(p.estado)}${p.estado === 'sindatos' && p.motivo ? `<div class="sub">${esc(p.motivo)}</div>` : ''}</div></div>
+      <div class="sub"><b>${esc(p.responsable)}</b> · ${esc(p.municipio)}</div></div><div style="text-align:right">${chipPunto(p)}${p.estado === 'sindatos' && p.motivo ? `<div class="sub">${esc(p.motivo)}</div>` : ''}</div></div>
       <p class="stats">${etp ? `${esc(p.principal.nombre)} · ${esc(etp.n.toLowerCase())} · ` : ''}<b>${nf(r.total, 0)} mm</b> acumulados · <b>${r.dl}</b> días con lluvia</p>
       <span class="pdet-ver"><span class="ver">Ver gráfica y línea de tiempo</span><span class="ocu">Ocultar gráfica</span></span></summary>
       ${etp ? `<p class="stats">${esc(p.principal.nombre)} · ${esc(etp.n)}: ${resumenEtapa(p.principal)}</p>` : ''}
