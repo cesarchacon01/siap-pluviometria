@@ -867,7 +867,7 @@ function estadoGrupo(todos, minEv = 1){
   base.nCosInc = cosT.filter(p => p.resIncompleto).length;
   const cosC = cosT.filter(p => !p.resIncompleto);
   base.nCos = cosC.length; base.kCos = cosC.filter(p => p.resultado === 'alerta' || p.resultado === 'critico').length;
-  base.resCos = cosC.map(p => p.resultado).filter(e => ORDEN[e] <= 3).sort((a, b) => ORDEN[a] - ORDEN[b])[0] || null;   // peor resultado del ciclo terminado
+  base.resCos = colorResultado(cosC, minEv);   // color del ciclo terminado, con las mismas reglas que las alertas activas
   base.ultima = todos.map(p => p.ultimaLluvia).filter(Boolean).sort().pop() || null;
   if (!n){
     const cos = todos.filter(p => p.estado === 'cosechado').sort((a, b) => ORDEN[a.resultado] - ORDEN[b.resultado]);
@@ -899,6 +899,23 @@ function estadoGrupo(todos, minEv = 1){
   if (base.estado === 'normal' && base.k > 0) base.estado = 'atencion';
   if (base.parcial && base.estado === 'normal') base.motivo = `${n - ev.length} de ${n} puntos sin datos suficientes`;
   return base;
+}
+
+/* Color de un grupo cuyo ciclo ya terminó: misma regla de proporción que las alertas activas, contando los puntos
+   con Peligro o Emergencia en floración o llenado de grano (solo puntos con datos completos). Sin afectados, sin color. */
+function colorResultado(cos, minEv){
+  const n = cos.length;
+  if (!n) return null;
+  const k = cos.filter(p => p.resultado === 'alerta' || p.resultado === 'critico').length;
+  const pct = k / n * 100;
+  let e;
+  if (n === 1) e = (n < minEv && k > 0) ? 'atencion' : cos[0].resultado;
+  else if (n < minEv) e = k > 0 ? 'atencion' : 'normal';
+  else if (pct >= CFG.GRUPO_CRITICO && cos.some(p => p.resultado === 'critico')) e = 'critico';
+  else if (pct >= CFG.UMBRAL_GRUPO) e = 'alerta';
+  else if (pct >= CFG.GRUPO_ATENCION || k > 0) e = 'atencion';
+  else e = 'normal';
+  return ORDEN[e] <= 2 ? e : null;
 }
 
 /* Puntos en peligro o emergencia, del más grave al menos grave, en texto corto */
